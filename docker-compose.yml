@@ -1,60 +1,118 @@
 version: "3.8"
 
 services:
-
   db:
     image: mysql:8.0
     container_name: product_catalog_db
     restart: unless-stopped
-    env_file:
-      - .env
-    ports:
-      - "3307:3306"
-    volumes:
-      - db_data:/var/lib/mysql
+    env_file: [.env]
+    ports: ["3307:3306"]
+    volumes: [db_data:/var/lib/mysql]
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-prootpwd"]
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
       interval: 10s
-      retries: 5
-    networks:
-      - product_catalog_network
+      timeout: 5s
+      retries: 10
+    networks: [product_catalog_network]
 
   redis:
     image: redis:7-alpine
     container_name: product_catalog_redis
     restart: unless-stopped
-    ports:
-      - "6379:6379"
-    volumes:
-      - redis_data:/data
-    command: redis-server --appendonly yes --requirepass redispwd
+    ports: ["6379:6379"]
+    volumes: [redis_data:/data]
+    command: ["sh", "-c", "redis-server --appendonly yes --requirepass \"$$SPRING_DATA_REDIS_PASSWORD\""]
+    env_file: [.env]
     healthcheck:
-      test: ["CMD", "redis-cli", "--raw", "incr", "ping"]
+      test: ["CMD-SHELL", "redis-cli -a \"$$SPRING_DATA_REDIS_PASSWORD\" ping | grep -q PONG"]
       interval: 10s
-      retries: 5
-    networks:
-      - product_catalog_network
+      timeout: 5s
+      retries: 10
+    networks: [product_catalog_network]
 
   app:
     build:
       context: .
       dockerfile: Dockerfile
     container_name: product_catalog_app
+    restart: unless-stopped
     depends_on:
-      db:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    ports:
-      - "8080:8080"
-    env_file:
-      - .env
-    networks:
-      - product_catalog_network
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    ports: ["8080:8080"]
+    env_file: [.env]
+    volumes: ["./logs:/var/log/app"]
+    networks: [product_catalog_network]
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.15.0
+    container_name: product_catalog_elasticsearch
+    restart: unless-stopped
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+    ports: ["127.0.0.1:9200:9200"]
+    volumes: [es_data:/usr/share/elasticsearch/data]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9200/_cluster/health >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    networks: [product_catalog_network]
+
+  kibana:
+    image: docker.elastic.co/kibana/kibana:8.15.0
+    container_name: product_catalog_kibana
+    restart: unless-stopped
+    depends_on:
+      elasticsearch: {condition: service_healthy}
+    environment:
+      ELASTICSEARCH_HOSTS: http://elasticsearch:9200
+      XPACK_ENCRYPTEDSAVEDOBJECTS_ENCRYPTIONKEY: ${KIBANA_ENCRYPTION_KEY}
+      XPACK_REPORTING_ENCRYPTIONKEY: ${KIBANA_REPORTING_KEY}
+      XPACK_SECURITY_ENCRYPTIONKEY: ${KIBANA_SECURITY_KEY}
+    ports: ["127.0.0.1:5601:5601"]
+    networks: [product_catalog_network]
+
+  filebeat:
+    image: docker.elastic.co/beats/filebeat:8.15.0
+    container_name: product_catalog_filebeat
+    user: root
+    command: ["filebeat", "-e", "--strict.perms=false"]
+    restart: unless-stopped
+    depends_on:
+      elasticsearch: {condition: service_healthy}
+    volumes:
+      - ./filebeat/filebeat.yml:/usr/share/filebeat/filebeat.yml:ro
+      - ./logs:/var/log/app:ro
+    networks: [product_catalog_network]
+
+  webhook-relay:
+    build:
+      context: ./webhook-relay
+      dockerfile: Dockerfile
+    container_name: product_catalog_webhook_relay
+    restart: unless-stopped
+    env_file: [.env]
+    environment:
+      ES_HOST: http://elasticsearch:9200
+      ES_INDEX: filebeat-*
+      POLL_INTERVAL: ${POLL_INTERVAL:-15}
+      RCA_URL: ${RCA_URL:-http://rca-orchestrator:8000/api/incidents}
+      STATE_DB: /var/lib/relay/state.sqlite3
+      SERVICE_NAME: ai-cart
+    volumes:
+      - relay_state:/var/lib/relay
+    depends_on:
+      elasticsearch: {condition: service_healthy}
+    networks: [product_catalog_network]
 
 volumes:
   db_data:
   redis_data:
+  es_data:
+  relay_state:
 
 networks:
   product_catalog_network:
