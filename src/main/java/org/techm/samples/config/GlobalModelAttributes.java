@@ -1,6 +1,8 @@
 package org.techm.samples.config;
 
 import java.security.Principal;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.ControllerAdvice;
@@ -16,5 +18,14 @@ public class GlobalModelAttributes {
         } else {
             model.addAttribute("remoteUser", null);
         }
+    }
+
+    @ModelAttribute
+    public void addIsAdmin(Model model, Authentication authentication) {
+        boolean isAdmin = false;
+        if (authentication != null && authentication.isAuthenticated()) {
+            isAdmin = authentication.getAuthorities().contains(new SimpleGrantedAuthority("ROLE_ADMIN"));
+        }
+        model.addAttribute("isAdmin", isAdmin);
     }
 }
