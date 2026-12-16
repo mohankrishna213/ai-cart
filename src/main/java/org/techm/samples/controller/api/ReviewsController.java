@@ -21,6 +21,8 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+
+import jakarta.validation.Valid;
 import org.techm.samples.dto.ReviewsDTO;
 import org.techm.samples.entity.Products;
 import org.techm.samples.entity.Reviews;
@@ -56,7 +58,7 @@ public class ReviewsController {
     
     @PostMapping(path="/product/{productId}", consumes = MediaType.APPLICATION_JSON_VALUE)
     @PreAuthorize("hasAuthority('CUSTOMER')")
-    public ResponseEntity<?> createReview(@PathVariable Long productId, @RequestBody ReviewsDTO reviewDTO) {
+    public ResponseEntity<?> createReview(@PathVariable Long productId, @Valid @RequestBody ReviewsDTO reviewDTO) {
     	// 1) Resolve email
     	System.out.println("its here");
         String email = resolveEmail();
