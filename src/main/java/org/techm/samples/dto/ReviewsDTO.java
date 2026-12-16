@@ -1,8 +1,11 @@
 package org.techm.samples.dto;
 
+import jakarta.validation.constraints.Size;
+
 public class ReviewsDTO {
     private Long id;
     private double rating;
+    @Size(max = 255, message = "Title must not exceed 255 characters")
     private String title;
     private String content;
     private Long userId;
